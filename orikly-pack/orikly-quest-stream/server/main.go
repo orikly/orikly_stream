@@ -591,6 +591,7 @@ func main() {
 	mux.HandleFunc("/stream/", localOnly(handleStream))
 	mux.HandleFunc("/view/", localOnly(handleView))
 	mux.HandleFunc("/voice", localOnly(handleVoice))
+	mux.HandleFunc("/api/restart", localOnly(handleRestart))
 	mux.HandleFunc("/", localOnly(handleIndex))
 
 	keepAwake() // Windows

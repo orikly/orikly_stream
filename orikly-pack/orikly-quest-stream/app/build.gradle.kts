@@ -1,3 +1,6 @@
+// Импорт явно: в файле сборки Gradle слово `java` означает настройки Java-плагина, а не пакет java.*.
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,6 +9,10 @@ plugins {
 // Всё, что зависит от релиза, приходит из переменных окружения (GitHub Actions).
 // Локально без них собирается debug-подписанный APK с ключом "orikly".
 fun env(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+// SHA-256 в виде hex — так же считает StopPassword.sha256 в приложении.
+fun sha256(s: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
 android {
     namespace = "org.orikly.queststream"
@@ -23,6 +30,10 @@ android {
         // Адрес сервера на ноутбуке через интернет, например wss://stream.example.org/push. Пусто — только локальная сеть.
         val relayUrl = env("RELAY_URL") ?: ""
         buildConfigField("String", "RELAY_URL", "\"$relayUrl\"")
+        // Пароль учителя на «Detener» (StopPassword.kt, 0.6.0) из секрета APP_LOCK_PASSWORD: в APK — только хэш.
+        // Соль — как StopPassword.SALT. Нет секрета — остановить стрим на очках нельзя.
+        val stopHash = env("APP_LOCK_PASSWORD")?.let { sha256("org.orikly.queststream:$it") } ?: ""
+        buildConfigField("String", "LOCK_PASSWORD_SHA256", "\"$stopHash\"")
     }
 
     signingConfigs {

@@ -55,6 +55,7 @@ const CONFIG = {
   .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btns { display: flex; gap: 6px; flex-shrink: 0; }
   button.voice.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.restart { padding: 6px 9px; }
   #voiceState { font-weight: 600; color: var(--ok); }
   #voiceState.err { color: var(--bad); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
@@ -203,7 +204,7 @@ class Tile {
         <div class="grip" title="Drag to resize">⤢</div></div>
       <div class="meta">
         <div class="row"><span class="name"></span>
-          <span class="btns"><button class="voice" title="Talk to this headset (laptop microphone)">Connect Voice</button><button class="toggle primary">Start</button></span></div>
+          <span class="btns"><button class="voice" title="Talk to this headset (laptop microphone)">Connect Voice</button><button class="restart" title="Restart the stream on this headset">↻</button><button class="toggle primary">Start</button></span></div>
         <div class="row info"><span class="state"><span class="dot"></span><span class="stext">Checking…</span></span>
           <span class="muted extra"></span></div>
         <div class="lessonline"></div>
@@ -226,6 +227,8 @@ class Tile {
     this.nameEl.style.cursor = "pointer";
     this.nameEl.onclick = () => renameTile(this);
     this.btn.onclick = () => (this.active ? this.stop() : this.start($("recordToggle").checked));
+    this.restartBtn = this.el.querySelector(".restart");
+    this.restartBtn.onclick = () => restartHeadset(this);
     this.voiceBtn = this.el.querySelector(".voice");
     this.voiceBtn.onclick = () => setVoice([this], !voice.targets.has(this.dev.id));
     hqWindowControls(this);
@@ -240,6 +243,12 @@ class Tile {
 
   showTitle() {
     this.nameEl.textContent = this.title();
+  }
+
+  // A short message over the picture; the next frame (or Idle) replaces it.
+  flash(text) {
+    this.overlay.textContent = text;
+    setTimeout(() => { if (this.overlay.textContent === text) this.overlay.textContent = this.active ? "" : "Idle"; }, 8000);
   }
 
   showVoice() {
@@ -491,6 +500,10 @@ class Tile {
   // Server mode: info comes from /api/devices for all headsets at once.
   applyInfo(info) {
     const s = info.status || {};
+    // App 0.6.0+ reports whether it can restart itself (ADB permissions on the headset).
+    this.restartBtn.title = s.canRestart === false
+      ? "Cannot restart from here: ADB permissions are missing on this headset"
+      : "Restart the stream on this headset";
     const parts = [];
     if (s.battery != null) parts.push(`🔋 ${s.battery}%`);
     if (s.rssi != null) parts.push(`📶 ${s.rssi} dBm`);
@@ -765,6 +778,17 @@ document.addEventListener("keydown", (e) => {
   if (open.length) closeWindow(open.reduce((a, b) => (+a.el.style.zIndex > +b.el.style.zIndex ? a : b)));
 });
 addEventListener("resize", () => tiles.forEach((t) => t.win && winPlace(t)));
+
+// ---------- ↻ Restart: the headset restarts its stream (app 0.6.0+), like after sleep ----------
+async function restartHeadset(t) {
+  try {
+    const r = await fetch(`/api/restart?id=${encodeURIComponent(t.dev.id)}`, { method: "POST" });
+    if (!r.ok) throw new Error(r.status === 409 ? "headset offline" : ((await r.text()).trim() || "error " + r.status));
+    t.flash("↻ Restarting the stream on the headset…");
+  } catch (e) {
+    t.flash("Restart failed: " + e.message);
+  }
+}
 
 // ---------- Voice: the laptop microphone → the chosen headsets (app 0.5.9+) ----------
 // «Connect Voice» on a tile adds/removes that headset; «Voice all» / «Voice off» — all at once. While at least

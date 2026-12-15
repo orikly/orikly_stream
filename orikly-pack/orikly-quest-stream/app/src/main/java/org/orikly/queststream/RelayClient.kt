@@ -135,6 +135,10 @@ class RelayClient(private val ctx: Context, url: String, key: String) {
                                     noteRtt(now, rtt)
                                 }
                             }
+                            // Кнопка перезапуска на странице учителя (0.6.0): полный перезапуск, как после сна.
+                            // Нужны ADB-разрешения (PROJECT_MEDIA, SYSTEM_ALERT_WINDOW) — без них AutoRestart ничего не делает.
+                            "restart" -> android.os.Handler(android.os.Looper.getMainLooper())
+                                .post { AutoRestart.request(ctx, "desde el portátil") }
                             "want" -> {
                                 acksEnabled = msg.optBoolean("acks")
                                 val fps = msg.optInt("fps", 0)
@@ -338,6 +342,7 @@ class RelayClient(private val ctx: Context, url: String, key: String) {
             .put("os", Build.DISPLAY)
             .put("encoder", st.encoderName)
             .put("usageAccess", AppWatcher.hasAccess)
+            .put("canRestart", AutoRestart.ready(ctx)) // перезапуск со страницы возможен (есть ADB-разрешения)
             .put("app", AppWatcher.label ?: JSONObject.NULL)
             .put("appPkg", AppWatcher.pkg ?: JSONObject.NULL)
             .put("appState", AppWatcher.state)

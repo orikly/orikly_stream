@@ -304,6 +304,12 @@ func run(u, host string, idx int) error {
 					}
 					lastHq = w.Hq
 				}
+			case "restart":
+				// ↻ on the page (app 0.6.0+): the headset restarts its stream; here — reconnect like it does.
+				mu.Unlock()
+				fmt.Printf("%s  %s: restart requested by the page — reconnecting\n", time.Now().Format("15:04:05"), name)
+				errc <- fmt.Errorf("restart requested by the page")
+				return
 			case "ack":
 				if len(sentTimes) > 0 {
 					r := time.Since(sentTimes[0])

@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var diagView: TextView
     private lateinit var button: Button
+    private lateinit var stopButton: Button
     private val ui = Handler(Looper.getMainLooper())
     private val refresher = object : Runnable {
         override fun run() {
@@ -47,6 +48,11 @@ class MainActivity : Activity() {
             textSize = 22f
             setOnClickListener { onButton() }
         }
+        // Остановка — только с паролем учителя (StopPassword, 0.6.0). Видна, пока стрим идёт.
+        stopButton = Button(this).apply {
+            textSize = 18f
+            setOnClickListener { StopPassword.ask(this@MainActivity) { CaptureService.stop(this@MainActivity); refresh() } }
+        }
         // Подсказку про «Pantalla completa / Empezar» убрали (0.5.7): с ADB PROJECT_MEDIA окна выбора нет.
         val keyView = text(14f).apply {
             text = "Clave de acceso: incluida en la app · versión ${BuildConfig.VERSION_NAME}"
@@ -64,6 +70,7 @@ class MainActivity : Activity() {
                 addView(addressView)
                 addView(statusView)
                 addView(button)
+                addView(stopButton)
                 addView(diagView)
             })
         })
@@ -87,16 +94,16 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    /**
+     * «Iniciar» (стрим стоит) и «Reiniciar» (стрим идёт, 0.6.0) — одно и то же действие: новое разрешение на захват.
+     * Если стрим идёт, CaptureService сам закрывает старое соединение, захват и кодировщик и начинает заново.
+     * С ADB PROJECT_MEDIA окна подтверждения нет. Остановка — отдельной кнопкой с паролем.
+     */
     private fun onButton() {
-        if (StreamState.status == StreamState.Status.RUNNING) {
-            // Остановка до следующего включения или выхода из сна: автоперезапуск остаётся включённым.
-            CaptureService.stop(this)
-        } else {
-            // Каждый раз новое согласие: токен MediaProjection одноразовый.
-            val mpm = getSystemService(MediaProjectionManager::class.java)
-            @Suppress("DEPRECATION")
-            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
-        }
+        // Каждый раз новое согласие: токен MediaProjection одноразовый.
+        val mpm = getSystemService(MediaProjectionManager::class.java)
+        @Suppress("DEPRECATION")
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
     }
 
     @Deprecated("Activity API без androidx")
@@ -170,7 +177,12 @@ class MainActivity : Activity() {
                 "\nVoz del profesor: " + voiceText() +
                 "\nN.º de serie: " + DeviceInfo.serials.entries.joinToString(" · ") { "${it.key}=${it.value}" }
         )
-        button.text = if (st.status == StreamState.Status.RUNNING) "Detener transmisión" else "Iniciar transmisión"
+        val running = st.status == StreamState.Status.RUNNING
+        button.text = if (running) "Reiniciar transmisión" else "Iniciar transmisión"
+        stopButton.visibility = if (running) android.view.View.VISIBLE else android.view.View.GONE
+        stopButton.isEnabled = StopPassword.configured()
+        stopButton.text = if (StopPassword.configured()) "Detener transmisión (contraseña del profesor)"
+            else "Detener: no disponible (la app no tiene contraseña)"
     }
 
     /** Голос учителя (VoicePlayer): когда звучал последний раз. */
