@@ -342,7 +342,7 @@ class RelayClient(private val ctx: Context, url: String, key: String) {
             .put("os", Build.DISPLAY)
             .put("encoder", st.encoderName)
             .put("usageAccess", AppWatcher.hasAccess)
-            .put("canRestart", AutoRestart.ready(ctx)) // перезапуск со страницы возможен (есть ADB-разрешения)
+            .put("canRestart", StreamState.canRestart) // готовое значение: поток отправки кадров не делает системных вызовов
             .put("app", AppWatcher.label ?: JSONObject.NULL)
             .put("appPkg", AppWatcher.pkg ?: JSONObject.NULL)
             .put("appState", AppWatcher.state)

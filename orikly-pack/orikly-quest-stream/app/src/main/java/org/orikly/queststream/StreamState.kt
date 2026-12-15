@@ -37,6 +37,8 @@ object StreamState {
     @Volatile var relayWant = false
     @Volatile var relayHq = false
     @Volatile var relayState = "off"
+    /** Есть ADB-разрешения для перезапуска со страницы; считает CaptureService на главном потоке (0.6.1). */
+    @Volatile var canRestart = false
     @Volatile var relaySentFps = 0.0
     /** Время «кадр ушёл → ноутбук подтвердил», мс. Растёт — значит, канал на пределе. */
     @Volatile var relayRttMs = 0L

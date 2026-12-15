@@ -55,6 +55,15 @@ class CaptureService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // Есть ли ADB-разрешения для перезапуска со страницы — на главном потоке раз в 10 с,
+    // а не на потоке отправки кадров (0.6.1: путь кадров такой же, как до 0.6.0).
+    private val restartCheck = object : Runnable {
+        override fun run() {
+            StreamState.canRestart = AutoRestart.ready(this@CaptureService)
+            handlerMain.postDelayed(this, 10_000)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
@@ -78,6 +87,7 @@ class CaptureService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         )
 
+        AutoRestart.stoppedByTeacher = false
         if (projection != null) {
             // Автоперезапуск (AutoRestart.kt): пришло новое разрешение — закрываем старое соединение,
             // захват и кодировщик и начинаем всё заново.
@@ -138,6 +148,8 @@ class CaptureService : Service() {
 
             StreamState.errorText = null
             StreamState.status = StreamState.Status.RUNNING
+            handlerMain.removeCallbacks(restartCheck)
+            handlerMain.post(restartCheck)
             Log.i(TAG, "capture started, screen ${metrics.widthPixels}x${metrics.heightPixels}")
         } catch (e: Exception) {
             Log.e(TAG, "start failed", e)
@@ -333,11 +345,18 @@ class CaptureService : Service() {
         releaseAll()
         StreamState.status = if (byUser) StreamState.Status.IDLE else StreamState.Status.STOPPED
         stopForeground(STOP_FOREGROUND_REMOVE)
-        if (wasRunning && !byUser) notifyStopped("Transmisión detenida. Abre la app para reanudar.")
+        if (byUser) {
+            AutoRestart.stoppedByTeacher = true // «Detener» с паролем: самопочинка не поднимает
+        } else if (wasRunning) {
+            // Остановил не учитель (значок записи, каст Meta…): поднимаем сами через 2 с, если есть ADB-разрешения.
+            if (AutoRestart.ready(this)) AutoRestart.healSoon(this, "detenido por el sistema")
+            else notifyStopped("Transmisión detenida. Abre la app para reanudar.")
+        }
         stopSelf()
     }
 
     private fun releaseAll() {
+        handlerMain.removeCallbacks(restartCheck)
         relay?.stop(); relay = null
         StreamState.onEncoderChange = null
         StreamState.onKeyFrameRequest = null

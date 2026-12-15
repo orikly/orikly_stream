@@ -46,7 +46,13 @@ object AutoRestart {
     /** После загрузки очков ждём дольше: система ещё запускается. */
     const val BOOT_DELAY_MS = 5_000L
     /** Не чаще одного перезапуска за столько (экран может «мигнуть» несколько раз подряд). */
-    private const val MIN_GAP_MS = 10_000L
+    private const val MIN_GAP_MS = 5_000L
+    /** Захват остановлен не учителем (значок записи → красный квадрат, каст Meta) — поднять через столько. */
+    private const val HEAL_DELAY_MS = 2_000L
+
+    /** Учитель остановил стрим паролем («Detener») — самопочинка не поднимает его до следующего старта / сна. */
+    @Volatile var stoppedByTeacher = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     @Volatile private var lastRequestAt = 0L
     /** Для экрана приложения: когда и почему был последний автоперезапуск. */
@@ -70,13 +76,14 @@ object AutoRestart {
     fun ready(ctx: Context) = hasCaptureGrant(ctx) && hasWindowGrant(ctx)
 
     /** Полный перезапуск стрима: новое разрешение на захват → CaptureService начинает всё заново. */
-    fun request(ctx: Context, reason: String) {
+    /** @return true — окно перезапуска открыто; false — нет ADB-разрешений или перезапуск был только что. */
+    fun request(ctx: Context, reason: String): Boolean {
         if (!ready(ctx)) {
             Log.i(TAG, "restart ($reason) skipped: capture=${hasCaptureGrant(ctx)} window=${hasWindowGrant(ctx)}")
-            return
+            return false
         }
         val now = SystemClock.elapsedRealtime()
-        if (now - lastRequestAt < MIN_GAP_MS) return
+        if (now - lastRequestAt < MIN_GAP_MS) return false
         lastRequestAt = now
         lastInfo = "$reason, ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}"
         Log.i(TAG, "restart: $reason")
@@ -87,6 +94,23 @@ object AutoRestart {
                 )
             )
         }.onFailure { Log.w(TAG, "cannot open restart activity", it) }
+        return true
+    }
+
+    /**
+     * Самопочинка (0.6.1): захват остановил не учитель — системный значок записи (зелёный кружок → красный квадрат),
+     * каст Meta и т. п. Убрать значок приложение не может, поэтому через 2 с стрим поднимается снова.
+     * Только при включённом экране (сон обрабатывает WakeService) и если учитель не остановил стрим паролем.
+     * Перезапуск был только что — пробуем ещё раз чуть позже.
+     */
+    fun healSoon(ctx: Context, reason: String) {
+        val app = ctx.applicationContext
+        main.postDelayed({
+            if (stoppedByTeacher || StreamState.status == StreamState.Status.RUNNING) return@postDelayed
+            val screenOn = runCatching { app.getSystemService(PowerManager::class.java).isInteractive }.getOrDefault(false)
+            if (!screenOn || !ready(app)) return@postDelayed
+            if (!request(app, reason)) healSoon(app, reason)
+        }, HEAL_DELAY_MS)
     }
 }
 
