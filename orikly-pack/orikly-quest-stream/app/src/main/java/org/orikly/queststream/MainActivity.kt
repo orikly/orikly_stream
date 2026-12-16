@@ -89,9 +89,33 @@ class MainActivity : Activity() {
         ui.post(refresher)
     }
 
+    /**
+     * Окно не должно оставаться перед глазами (0.6.2): открыли меню Meta, игру или другое приложение — окно
+     * закрывается сразу. На Quest меню Meta только ставит окно на паузу (оно остаётся видно за меню), поэтому
+     * закрываем в onPause, а не в onStop. Окно пароля («Detener») паузы не вызывает. Стрим идёт дальше:
+     * он живёт в CaptureService, а не в окне. Открыть окно снова — из библиотеки.
+     */
     override fun onPause() {
         ui.removeCallbacks(refresher)
         super.onPause()
+        if (!awaitingCapture && !isChangingConfigurations) finish()
+    }
+
+    /** Ждём ответ окна захвата («Iniciar» / «Reiniciar»): в это время окно не закрываем. */
+    private var awaitingCapture = false
+
+    /**
+     * После «Iniciar» / «Reiniciar» — закрыть окно и вернуть ученика в приложение, где он был до этого
+     * (игру урока; его знает AppWatcher). Игры не было или она закрыта — просто закрыть окно.
+     */
+    private fun closeAndReturn() {
+        val pkg = AppWatcher.pkg
+        finish()
+        if (pkg != null && AppWatcher.state != "closed") {
+            packageManager.getLaunchIntentForPackage(pkg)?.let { li ->
+                runCatching { startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
     }
 
     /**
@@ -102,6 +126,7 @@ class MainActivity : Activity() {
     private fun onButton() {
         // Каждый раз новое согласие: токен MediaProjection одноразовый.
         val mpm = getSystemService(MediaProjectionManager::class.java)
+        awaitingCapture = true
         @Suppress("DEPRECATION")
         startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
     }
@@ -111,11 +136,14 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_CAPTURE) return
+        awaitingCapture = false
         if (resultCode == RESULT_OK && data != null) {
             CaptureService.start(this, resultCode, data)
             WakeService.start(this)
             // Один раз на очках: разрешение «Доступ к истории использования» — чтобы учитель видел, в каком приложении ученик.
             if (!AppWatcher.checkAccess(this)) openUsageAccessSettings()
+            // Стрим (пере)запущен — окно уходит на второй план, ученик возвращается в игру.
+            else ui.postDelayed({ if (!isFinishing) closeAndReturn() }, 800)
         } else {
             StreamState.status = StreamState.Status.ERROR
             StreamState.errorText = "Permiso denegado"
